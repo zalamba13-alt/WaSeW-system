@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WaSeW — Water &amp; Sewer Waste System</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <span class="logo">💧</span>
+            <div>
+                <h1>WaSeW</h1>
+                <p>Water &amp; Sewer Waste System</p>
+            </div>
+        </div>
+        <div class="clock" id="clock"></div>
+    </header>
+
+    <!-- Role switcher -->
+    <nav class="role-tabs" id="roleTabs">
+        <button class="role-tab active" data-role="citizen">🧑‍🤝‍🧑 Citizen</button>
+        <button class="role-tab" data-role="worker">🛠️ Worker</button>
+        <button class="role-tab" data-role="manager">📋 Manager</button>
+    </nav>
+
+    <main id="app"></main>
+
+    <!-- Demo controls -->
+    <div class="demo-panel">
+        <button id="btnSeed" class="btn ghost">🌱 Load demo data</button>
+        <button id="btnTick" class="btn ghost">⏩ Advance time +30min</button>
+        <button id="btnReset" class="btn ghost danger">↺ Reset</button>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>
