@@ -1,256 +1,478 @@
-'use strict';
+/* ══════════════════════════════════════════════
+   WaSeW — Application Logic (v2: login + map)
+   ══════════════════════════════════════════════ */
 
-/* =====================================================
-   WaSeW — Water & Sewer Waste System (front-end prototype)
-   Roles: Citizen (report), Worker (fix), Manager (oversee)
-   Simulated clock so escalation is observable in demo.
-   ===================================================== */
+const $ = (sel) => document.querySelector(sel);
 
-/* ---------- State ---------- */
 const state = {
-    now: Date.now(),                 // simulated "current" time
-    role: 'citizen',                 // citizen | worker | manager
-    workerId: 'w1',                  // logged-in worker (demo)
+    now: Date.now(),
+    user: null,          // { role: 'citizen'|'worker'|'manager', name, workerId? }
+    loginRole: 'citizen',// selected role on the login screen
     reports: [],
     workers: [
-        { id: 'w1', name: 'John Phiri', role: 'plumber',    lat: -15.3875, lng: 35.3190, available: true,  completed: 0 },
-        { id: 'w2', name: 'Grace Banda', role: 'plumber',    lat: -15.4010, lng: 35.3330, available: true,  completed: 0 },
-        { id: 'w3', name: 'Lameck Zulu', role: 'constructor', lat: -15.3750, lng: 35.3050, available: true,  completed: 0 },
-        { id: 'w4', name: 'Memory Nyirenda', role: 'constructor', lat: -15.3900, lng: 35.3420, available: true, completed: 0 },
+        { id: 'w1', name: 'John Phiri',  role: 'plumber',    pass: 'john123', lat: -15.3875, lng: 35.3190, available: true,  completed: 0 },
+        { id: 'w2', name: 'Maria Banda',  role: 'constructor', pass: 'maria123', lat: -15.4100, lng: 35.3100, available: true,  completed: 0 },
+        { id: 'w3', name: 'Chikondi Mwale', role: 'plumber',  pass: 'chiko123', lat: -15.3600, lng: 35.3300, available: true,  completed: 0 },
+        { id: 'w4', name: 'Peter Zulu',   role: 'constructor', pass: 'peter123', lat: -15.4000, lng: 35.2900, available: false, completed: 0 },
     ],
-    photoData: null,
+    lastLoc: { lat: -15.3875, lng: 35.3190, label: 'City Centre' },
 };
 
-/* ---------- Helpers ---------- */
-const $ = (sel) => document.querySelector(sel);
 const uid = () => 'R-' + Math.random().toString(36).slice(2, 7).toUpperCase();
 const pad = (n) => String(n).padStart(2, '0');
 
 function fmtClock(ts) {
     const d = new Date(ts);
-    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return pad(d.getHours()) + ':' + pad(d.getMinutes());
 }
+
 function fmtDate(ts) {
     const d = new Date(ts);
-    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return d.getDate() + ' ' + months[d.getMonth()] + ', ' + fmtClock(ts);
 }
+
 function timeLeft(deadline) {
     const diff = deadline - state.now;
-    const mins = Math.max(0, Math.round(diff / 60000));
-    const h = Math.floor(mins / 60), m = mins % 60;
-    return h > 0 ? `${h}h ${m}m` : `${m}m`;
+    if (diff <= 0) return { text: 'Overdue', overdue: true };
+    const mins = Math.ceil(diff / 60000);
+    if (mins < 60) return { text: mins + 'm left', overdue: false };
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return { text: h + 'h ' + m + 'm left', overdue: false };
 }
+
 function toast(msg) {
     const t = $('#toast');
     t.textContent = msg;
     t.classList.add('show');
-    clearTimeout(t._timer);
-    t._timer = setTimeout(() => t.classList.remove('show'), 2400);
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.remove('show'), 2600);
 }
 
-/* ---------- Severity ranking ---------- */
+/* ═══ Severity & ranking ═══ */
 function computeSeverity(report) {
-    let score = 0;
-    // Base by type: sewer bursts are more critical
-    score += report.type === 'sewer' ? 60 : 35;
-    // Photo evidence
-    if (report.photo) score += 15;
-    // Urgency keywords in description
+    let s = report.type === 'sewer' ? 55 : 40;
+    if (report.photo) s += 15;
     const text = (report.description || '').toLowerCase();
-    if (/\bflood|burst|overflow|raw|danger|smell|urgent\b/.test(text)) score += 20;
-    if (/\bminor|small|drip|trickle\b/.test(text)) score -= 15;
-    return Math.max(5, Math.min(100, score));
+    const kw = ['burst', 'flood', 'overflow', 'raw', 'smell', 'sewage', 'gushing', 'leak', 'urgent'];
+    kw.forEach((k) => { if (text.includes(k)) s += 8; });
+    return Math.max(0, Math.min(100, s));
 }
+
 function rankFromSeverity(sev) {
-    if (sev >= 80) return 1;   // Critical
-    if (sev >= 60) return 2;   // High
-    if (sev >= 40) return 3;   // Medium
-    if (sev >= 20) return 4;   // Low
-    return 5;                  // Minor
+    if (sev >= 80) return 1;
+    if (sev >= 65) return 2;
+    if (sev >= 50) return 3;
+    if (sev >= 35) return 4;
+    return 5;
 }
+
 function rankLabel(rank) {
-    const map = { 1: 'Critical', 2: 'High', 3: 'Medium', 4: 'Low', 5: 'Minor' };
-    return map[rank];
+    return ['Critical', 'High', 'Elevated', 'Moderate', 'Minor'][rank - 1];
 }
+
 function deadlineForRank(rank) {
-    // More severe => shorter response deadline (minutes)
-    const mins = { 1: 120, 2: 180, 3: 300, 4: 420, 5: 600 };
-    return state.now + mins[rank] * 60000;
+    return [90, 150, 240, 360, 480][rank - 1]; // minutes
 }
 
-/* ---------- Assignment: nearest available worker ---------- */
+function sevColor(sev) {
+    if (sev >= 80) return '#dc2626';
+    if (sev >= 65) return '#ea580c';
+    if (sev >= 50) return '#d97706';
+    if (sev >= 35) return '#2563eb';
+    return '#16a34a';
+}
+
+/* ═══ Assignment & escalation ═══ */
 function haversine(aLat, aLng, bLat, bLng) {
-    const R = 6371, dLat = (bLat - aLat) * Math.PI / 180, dLng = (bLng - aLng) * Math.PI / 180;
-    const s = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * Math.PI / 180) * Math.cos(bLat * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
-    return 2 * R * Math.asin(Math.sqrt(s));
-}
-function assignWorker(report) {
-    const needRole = report.type === 'sewer' ? 'constructor' : 'plumber';
-    const pool = state.workers.filter(w => w.role === needRole && w.available);
-    const sorted = pool.slice().sort((a, b) =>
-        haversine(report.lat, report.lng, a.lat, a.lng) - haversine(report.lat, report.lng, b.lat, b.lng));
-    if (!sorted.length) return null;
-    const w = sorted[0];
-    w.available = false;
-    return w.id;
+    const R = 6371;
+    const toRad = (d) => (d * Math.PI) / 180;
+    const dLat = toRad(bLat - aLat);
+    const dLng = toRad(bLng - aLng);
+    const h = Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-/* ---------- Escalation ---------- */
+function assignWorker(report) {
+    const needed = report.type === 'sewer' ? 'constructor' : 'plumber';
+    const pool = state.workers.filter((w) => w.available && w.role === needed);
+    const fallback = state.workers.filter((w) => w.available);
+    const candidates = pool.length ? pool : fallback;
+    if (!candidates.length) return false;
+
+    let best = candidates[0];
+    let bestD = Infinity;
+    candidates.forEach((w) => {
+        const d = haversine(report.lat, report.lng, w.lat, w.lng);
+        if (d < bestD) { bestD = d; best = w; }
+    });
+
+    report.assignedTo = best.id;
+    report.workerRole = best.role;
+    best.available = false;
+    report.deadline = state.now + deadlineForRank(report.rank) * 60000;
+    report.status = 'assigned';
+    return true;
+}
+
 function runEscalation() {
-    let escalated = 0;
-    state.reports.forEach(r => {
-        if (!r.assignedTo) return;
-        if (r.status === 'done' || r.status === 'escalated') return;
-        if (state.now > r.deadline) {
+    state.reports.forEach((r) => {
+        if (r.status !== 'done' && r.status !== 'escalated' && r.deadline && state.now > r.deadline) {
             r.status = 'escalated';
             r.escalatedAt = state.now;
-            escalated++;
+            toast('⚠️ ' + r.id + ' escalated to manager (overdue)');
         }
     });
-    if (escalated) toast(`⚠️ ${escalated} job(s) escalated to manager`);
 }
 
-/* ---------- Create report (Citizen) ---------- */
 function createReport(data) {
-    const severity = computeSeverity(data);
-    const rank = rankFromSeverity(severity);
     const report = {
         id: uid(),
-        citizen: data.name || 'Anonymous citizen',
         type: data.type,
-        address: data.address || 'Unknown location',
-        lat: data.lat, lng: data.lng,
         description: data.description || '',
+        address: data.address || '',
+        lat: data.lat,
+        lng: data.lng,
         photo: data.photo || null,
-        createdAt: state.now,
-        severity, rank,
+        timestamp: state.now,
+        status: 'pending',
         assignedTo: null,
         deadline: null,
-        status: 'pending',      // pending | assigned | in_progress | done | escalated
         escalatedAt: null,
-        completedAt: null,
-        notes: '',
     };
-    // Assign nearest worker immediately
-    const w = assignWorker(report);
-    if (w) {
-        report.assignedTo = w;
-        report.deadline = deadlineForRank(rank);
-        report.status = 'assigned';
-        report.notes = `Assigned to ${workerName(w)} — deadline ${fmtClock(report.deadline)}`;
-    } else {
-        report.notes = 'No worker available yet — queued for assignment';
-    }
+    report.severity = computeSeverity(report);
+    report.rank = rankFromSeverity(report.severity);
+    assignWorker(report);
     state.reports.unshift(report);
+    runEscalation();
+    render();
     return report;
 }
 
-/* ---------- Data access ---------- */
-const workerName = (id) => (state.workers.find(w => w.id === id) || {}).name || '—';
+const workerName = (id) => (state.workers.find((w) => w.id === id) || {}).name || '—';
 
-/* =====================================================
-   RENDERING
-   ===================================================== */
-const app = $('#app');
+/* ═══ Map helpers (Leaflet) ═══ */
+const leafMaps = {};
+
+function destroyMaps() {
+    Object.values(leafMaps).forEach((m) => { try { m.remove(); } catch (e) {} });
+    for (const k in leafMaps) delete leafMaps[k];
+}
+
+function initMap(id, opts) {
+    if (!window.L) return null;
+    const el = document.getElementById(id);
+    if (!el) return null;
+    const map = L.map(id, { scrollWheelZoom: false }).setView([opts.lat, opts.lng], opts.zoom || 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19,
+    }).addTo(map);
+    leafMaps[id] = map;
+    setTimeout(() => map.invalidateSize(), 60);
+    return map;
+}
+
+function reportPin(r) {
+    const emoji = r.type === 'sewer' ? '💩' : '💧';
+    return L.divIcon({
+        className: 'report-pin',
+        html: `<div class="pin" style="background:${sevColor(r.severity)}"><span>${emoji}</span></div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 30],
+        popupAnchor: [0, -28],
+    });
+}
+
+function plotReports(map, list) {
+    if (!map) return;
+    list.forEach((r) => {
+        const worker = r.assignedTo ? `<br><span style="color:#64748b">👷 ${workerName(r.assignedTo)}</span>` : '';
+        L.marker([r.lat, r.lng], { icon: reportPin(r) })
+            .addTo(map)
+            .bindPopup(`<b>${r.id}</b><br>${r.address}<br><span style="color:${sevColor(r.severity)}">${rankLabel(r.rank)} · ${r.severity}/100</span>${worker}`);
+    });
+}
+
+/* ═══ Render dispatch ═══ */
+const titles = { citizen: 'Citizen Portal', worker: 'Worker Portal', manager: 'Manager Portal' };
 
 function render() {
-    runEscalation();
-    const views = { citizen: renderCitizen, worker: renderWorker, manager: renderManager };
-    views[state.role]();
+    destroyMaps();
+    const title = $('#pageTitle');
+    if (!state.user) {
+        if (title) title.textContent = 'WaSeW';
+        renderLogin();
+        updateUserCard();
+        updateClock();
+        return;
+    }
+    if (title) title.textContent = titles[state.user.role] || '';
+    const app = $('#app');
+    if (state.user.role === 'worker') renderWorker();
+    else if (state.user.role === 'manager') renderManager();
+    else renderCitizen();
+    updateUserCard();
     updateClock();
 }
 
 function updateClock() {
-    $('#clock').textContent = fmtClock(state.now);
+    const c = $('#clock');
+    if (c) c.textContent = fmtClock(state.now);
 }
 
-/* ---------- Shared bits ---------- */
-function severityBadge(sev) {
-    const cls = sev >= 60 ? 'high' : sev >= 35 ? 'medium' : 'low';
-    const txt = sev >= 60 ? 'High' : sev >= 35 ? 'Medium' : 'Low';
-    return `<span class="badge severity-${cls}">${txt} · ${sev}</span>`;
+function updateUserCard() {
+    const card = $('#userCard');
+    const top = $('#btnLogoutTop');
+    if (!card) return;
+    if (!state.user) {
+        card.className = 'user-card guest';
+        card.innerHTML = `<span class="guest-txt">🔒 Not signed in</span>`;
+        if (top) top.classList.add('hidden');
+        return;
+    }
+    card.className = 'user-card';
+    const u = state.user;
+    const initial = (u.name || '?').charAt(0).toUpperCase();
+    card.innerHTML = `
+        <div class="avatar">${initial}</div>
+        <div class="info">
+            <div class="name">${u.name}</div>
+            <div class="detail">${u.role}</div>
+        </div>
+        <button class="logout-btn" id="btnLogout" title="Log out">⏻</button>`;
+    $('#btnLogout').addEventListener('click', logout);
+    if (top) top.classList.remove('hidden');
 }
+
+/* ═══ Login ═══ */
+function renderLogin() {
+    const app = $('#app');
+    const role = state.loginRole;
+    const roleBtn = (r, ico, label) => `
+        <button class="role-option ${role === r ? 'active' : ''}" data-lrole="${r}">
+            <span class="ro-ico">${ico}</span>${label}
+        </button>`;
+
+    let form = '';
+    if (role === 'citizen') {
+        form = `
+            <form class="login-form" id="loginForm">
+                <div class="form-group">
+                    <label>Your name</label>
+                    <input class="input" id="lName" placeholder="e.g. Thandiwe Moyo">
+                </div>
+                <button class="btn primary" type="submit">Continue as Citizen</button>
+                <div class="login-hint"><b>Citizen</b> — report leaks, attach a photo and track your request.</div>
+            </form>`;
+    } else if (role === 'worker') {
+        const options = state.workers
+            .map((w) => `<option value="${w.id}">${w.name} (${w.role})</option>`)
+            .join('');
+        form = `
+            <form class="login-form" id="loginForm">
+                <div class="form-group">
+                    <label>Worker account</label>
+                    <select class="input" id="lWorker">${options}</select>
+                </div>
+                <div class="form-group">
+                    <label>Password</label>
+                    <input class="input" id="lPass" type="password" placeholder="••••">
+                </div>
+                <button class="btn primary" type="submit">Sign in</button>
+                <div class="login-hint" id="workerHint"><b>Demo:</b> password <b>john123</b></div>
+            </form>`;
+    } else {
+        form = `
+            <form class="login-form" id="loginForm">
+                <div class="form-group">
+                    <label>Username</label>
+                    <input class="input" id="lUser" placeholder="admin">
+                </div>
+                <div class="form-group">
+                    <label>Password</label>
+                    <input class="input" id="lPass" type="password" placeholder="••••">
+                </div>
+                <button class="btn primary" type="submit">Sign in</button>
+                <div class="login-hint"><b>Demo:</b> admin · password <b>admin123</b></div>
+            </form>`;
+    }
+
+    app.innerHTML = `
+        <div class="login-wrap">
+            <div class="login-card">
+                <div class="login-brand">
+                    <span class="logo">
+                        <svg viewBox="0 0 24 24" fill="none">
+                            <path d="M12 2C12 2 5 9 5 14a7 7 0 0 0 14 0c0-5-7-12-7-12Z" fill="#fff"/>
+                            <path d="M12 17.5a3.5 3.5 0 0 1-3.5-3.5" stroke="#0d5aa7" stroke-width="1.6" stroke-linecap="round"/>
+                        </svg>
+                    </span>
+                    <h1>WaSeW</h1>
+                </div>
+                <p class="login-sub">Report, track and resolve water &amp; sewer leaks — fast and accountable.</p>
+                <div class="login-roles">
+                    ${roleBtn('citizen', '🧑', 'Citizen')}
+                    ${roleBtn('worker', '🛠️', 'Worker')}
+                    ${roleBtn('manager', '🛡️', 'Manager')}
+                </div>
+                ${form}
+            </div>
+        </div>`;
+
+    document.querySelectorAll('.role-option').forEach((b) => {
+        b.addEventListener('click', () => {
+            state.loginRole = b.dataset.lrole;
+            renderLogin();
+        });
+    });
+
+    const workerSel = $('#lWorker');
+    if (workerSel) {
+        const updateHint = () => {
+            const w = state.workers.find((x) => x.id === workerSel.value);
+            const hint = $('#workerHint');
+            if (hint && w) hint.innerHTML = '<b>Demo:</b> password <b>' + w.pass + '</b>';
+        };
+        workerSel.addEventListener('change', updateHint);
+        updateHint();
+    }
+
+    $('#loginForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleLogin(role);
+    });
+}
+
+function handleLogin(role) {
+    if (role === 'citizen') {
+        const name = ($('#lName').value || '').trim() || 'Citizen';
+        state.user = { role: 'citizen', name };
+        toast('✅ Welcome, ' + name);
+    } else if (role === 'worker') {
+        const pass = $('#lPass').value;
+        const wid = $('#lWorker').value;
+        const w = state.workers.find((x) => x.id === wid);
+        if (!w) { toast('❌ Unknown worker account'); return; }
+        if (pass !== w.pass) { toast('❌ Wrong password for ' + w.name); return; }
+        state.user = { role: 'worker', name: w.name, workerId: w.id };
+        toast('✅ Signed in as ' + w.name);
+    } else {
+        const u = $('#lUser').value.trim();
+        const pass = $('#lPass').value;
+        if (u !== 'admin' || pass !== 'admin123') { toast('❌ Invalid credentials (demo: admin / admin123)'); return; }
+        state.user = { role: 'manager', name: 'Operations Manager' };
+        toast('✅ Signed in as Manager');
+    }
+    render();
+}
+
+function logout() {
+    state.user = null;
+    state.loginRole = 'citizen';
+    toast('👋 Signed out');
+    render();
+}
+
+/* ═══ Small render helpers ═══ */
+function severityBadge(sev) {
+    return `
+        <div class="severity-label"><span>Severity</span><b>${sev}/100</b></div>
+        <div class="severity-meter"><div class="fill" style="width:${sev}%"></div></div>`;
+}
+
 function statusBadge(status) {
     const map = {
-        pending: 'Pending',
-        assigned: 'Assigned',
-        in_progress: 'In progress',
-        done: 'Done',
-        escalated: 'Escalated',
+        pending: ['Pending', 'st-pending'],
+        assigned: ['Assigned', 'st-assigned'],
+        in_progress: ['In progress', 'st-progress'],
+        done: ['Completed', 'st-done'],
+        escalated: ['Escalated', 'st-escalated'],
     };
-    return `<span class="badge status-${status}">${map[status]}</span>`;
+    const [label, cls] = map[status] || [status, 'st-pending'];
+    return `<span class="badge ${cls}"><span class="dot"></span>${label}</span>`;
 }
+
 function rankBar(rank) {
-    let html = '<div class="rank-bar">';
-    for (let i = 1; i <= 5; i++) html += `<span class="${i <= rank ? 'filled' : ''}"></span>`;
-    return html + '</div>';
+    let dots = '';
+    for (let i = 1; i <= 5; i++) dots += `<i class="${i <= rank ? 'on' : ''}"></i>`;
+    return `<span class="rank-bar">${dots}</span>`;
 }
+
 function reportPhoto(r) {
-    return r.photo ? `<img class="report-photo" src="${r.photo}" alt="leak photo">` : '';
+    if (r.photo) return `<div class="report-photo"><img src="${r.photo}" alt="leak photo"></div>`;
+    return `<div class="report-photo"><span class="ph">📷 No photo attached</span></div>`;
 }
+
 function deadlineBlock(r) {
     if (!r.deadline) return '';
-    const overdue = state.now > r.deadline && r.status !== 'done';
-    return `
-        <div class="deadline ${overdue ? 'overdue' : ''}">
-            <span>⏰ Deadline: ${fmtClock(r.deadline)}</span>
-            <span class="countdown">${overdue ? 'OVERDUE' : timeLeft(r.deadline) + ' left'}</span>
-        </div>`;
+    const tl = timeLeft(r.deadline);
+    const cls = tl.overdue ? 'overdue' : (r.status === 'done' ? 'ok' : '');
+    return `<span class="deadline ${cls}">⏰ ${tl.text}</span>`;
 }
+
 function reportCard(r) {
-    const worker = r.assignedTo ? `<span class="badge role-${state.workers.find(w=>w.id===r.assignedTo)?.role || ''}">${workerName(r.assignedTo)}</span>` : '';
+    const worker = r.assignedTo ? `<span class="worker-chip"><span class="avatar">${workerName(r.assignedTo).charAt(0)}</span>${workerName(r.assignedTo)}</span>` : '';
+    const typeLabel = r.type === 'sewer' ? '🚽 Sewer' : '🚰 Water';
     return `
-        <div class="card">
+        <div class="card report-card">
             <div class="report-head">
-                <div>
-                    <div class="report-id">${r.id} · ${fmtDate(r.createdAt)}</div>
-                    <h3>${r.type === 'sewer' ? '🚽 Sewer' : '💧 Water'} leak — ${r.address}</h3>
+                <span class="report-id">${r.id}</span>
+                <div class="report-meta">
+                    <span class="badge st-assigned">${typeLabel}</span>
+                    ${statusBadge(r.status)}
                 </div>
-                ${statusBadge(r.status)}
             </div>
-            <div class="report-meta">
-                <span>👤 <b>${r.citizen}</b></span>
-                <span>📍 <b>${r.lat.toFixed(3)}, ${r.lng.toFixed(3)}</b></span>
-                <span>${severityBadge(r.severity)}</span>
-                <span>Rank ${r.rank} (${rankLabel(r.rank)})</span>
-                ${worker ? `<span>🛠️ ${worker}</span>` : ''}
+            <div class="report-body">
+                <div>
+                    <div class="report-desc">
+                        <span class="muted">📍</span> ${r.address || 'No address provided'}
+                        <div class="muted" style="margin-top:6px">🕒 Reported ${fmtDate(r.timestamp)}</div>
+                    </div>
+                    ${r.description ? `<div class="report-desc" style="margin-top:10px">${r.description}</div>` : ''}
+                    <div style="margin-top:12px">${severityBadge(r.severity)}</div>
+                </div>
+                ${reportPhoto(r)}
             </div>
-            ${rankBar(r.rank)}
-            ${r.description ? `<p class="sub" style="margin-top:8px">${r.description}</p>` : ''}
-            ${reportPhoto(r)}
-            ${deadlineBlock(r)}
-            ${r.escalatedAt ? `<div class="deadline overdue" style="margin-top:8px">🚨 Escalated to manager at ${fmtClock(r.escalatedAt)}</div>` : ''}
+            <div class="report-foot">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                    ${worker}
+                    ${rankBar(r.rank)}
+                </div>
+                ${deadlineBlock(r)}
+            </div>
         </div>`;
 }
 
-/* ---------- Citizen view ---------- */
+/* ═══ Citizen view ═══ */
 function renderCitizen() {
-    const recent = state.reports.slice(0, 6);
+    const app = $('#app');
+    const list = state.reports.length
+        ? state.reports.map(reportCard).join('')
+        : `<div class="empty"><div class="e-icon">💧</div><b>No reports yet</b><p>Report a leak below — it will be ranked and assigned automatically.</p></div>`;
+
     app.innerHTML = `
-        <div class="card">
-            <h3>Report a leak</h3>
-            <p class="sub">Take a photo and tell us where. We rank severity and assign the nearest worker.</p>
-            <div style="height:12px"></div>
+        <div class="card form-card">
+            <div class="section-title">Report a leak</div>
             <div class="form-group">
-                <label>Your name</label>
-                <input class="input" id="fName" placeholder="e.g. Thoko Mwale">
-            </div>
-            <div class="form-group">
-                <label>Leak type</label>
+                <label>Type of leak</label>
                 <select class="input" id="fType">
-                    <option value="water">💧 Water leak</option>
-                    <option value="sewer">🚽 Sewer waste</option>
+                    <option value="water">Water leak 🚰</option>
+                    <option value="sewer">Sewer / waste 💩</option>
                 </select>
             </div>
             <div class="form-group">
-                <label>Address / landmark</label>
-                <input class="input" id="fAddress" placeholder="e.g. Area 9, near the market">
+                <label>Location — tap the map to pin it</label>
+                <div class="map-box" id="citizenMap"></div>
+                <div class="map-note" id="locNote">📍 ${state.lastLoc.label} · ${state.lastLoc.lat.toFixed(3)}, ${state.lastLoc.lng.toFixed(3)}</div>
             </div>
             <div class="form-group">
-                <label>Location</label>
+                <label>Address / area</label>
                 <div class="loc-row">
-                    <input class="input" id="fLoc" placeholder="Auto (GPS) or type coords" readonly>
-                    <button class="btn ghost small" id="btnLoc">📍 GPS</button>
+                    <input class="input" id="fAddr" placeholder="Street / area, e.g. Area 3, Lilongwe">
+                    <button class="btn ghost small" id="locBtn" type="button">📍 Locate</button>
                 </div>
             </div>
             <div class="form-group">
@@ -260,249 +482,303 @@ function renderCitizen() {
             </div>
             <div class="form-group">
                 <label>Description</label>
-                <textarea class="input" id="fDesc" placeholder="e.g. Pipe burst, water flooding the road…"></textarea>
+                <textarea class="input" id="fDesc" placeholder="Describe the leak, e.g. burst pipe gushing water onto the road…"></textarea>
             </div>
-            <button class="btn" id="btnSubmit">Submit report</button>
+            <button class="btn primary" id="fSubmit" style="width:100%">Submit report</button>
         </div>
-        <div class="section-title">Recent reports <span class="count">${state.reports.length}</span></div>
-        ${state.reports.length ? state.reports.map(reportCard).join('') : `<div class="empty"><div class="icon">📭</div>No reports yet — submit the first one above.</div>`}
-    `;
 
-    $('#btnLoc').onclick = getLocation;
-    $('#photoZone').onclick = () => $('#fPhoto').click();
-    $('#fPhoto').onchange = (e) => {
-        const f = e.target.files[0];
-        if (!f) return;
+        <div class="section-title">My reports <span class="count">${state.reports.length}</span></div>
+        ${list}`;
+
+    // Map
+    const map = initMap('citizenMap', { lat: state.lastLoc.lat, lng: state.lastLoc.lng, zoom: 14 });
+    if (map) {
+        const locIcon = L.divIcon({ className: 'loc-pin', html: '📍', iconSize: [26, 26], iconAnchor: [13, 26] });
+        const locMarker = L.marker([state.lastLoc.lat, state.lastLoc.lng], { icon: locIcon, draggable: true }).addTo(map);
+        locMarker.on('dragend', (e) => {
+            const p = e.target.getLatLng();
+            state.lastLoc = { lat: p.lat, lng: p.lng, label: 'Map pin' };
+            updateLocNote();
+        });
+        map.on('click', (e) => {
+            state.lastLoc = { lat: e.latlng.lat, lng: e.latlng.lng, label: 'Map pin' };
+            locMarker.setLatLng([state.lastLoc.lat, state.lastLoc.lng]);
+            updateLocNote();
+        });
+        plotReports(map, state.reports);
+    } else {
+        const box = $('#citizenMap');
+        if (box) box.innerHTML = '<div class="empty" style="height:100%"><p>Map unavailable offline.</p></div>';
+    }
+
+    function updateLocNote() {
+        const note = $('#locNote');
+        if (note) note.textContent = `📍 ${state.lastLoc.label} · ${state.lastLoc.lat.toFixed(3)}, ${state.lastLoc.lng.toFixed(3)}`;
+    }
+
+    const zone = $('#photoZone');
+    const fPhoto = $('#fPhoto');
+    zone.addEventListener('click', () => fPhoto.click());
+    fPhoto.addEventListener('change', () => {
+        const file = fPhoto.files[0];
+        if (!file) return;
         const reader = new FileReader();
         reader.onload = () => {
-            state.photoData = reader.result;
-            $('#photoZone').innerHTML = `<img src="${reader.result}" alt="preview">`;
+            state.pendingPhoto = reader.result;
+            zone.innerHTML = `<img src="${reader.result}" alt="preview">`;
         };
-        reader.readAsDataURL(f);
-    };
-    $('#btnSubmit').onclick = submitReport;
+        reader.readAsDataURL(file);
+    });
+    $('#locBtn').addEventListener('click', getLocation);
+    $('#fSubmit').addEventListener('click', submitReport);
 }
 
-let lastLoc = { lat: -15.3875, lng: 35.3190 }; // default: Lilongwe center
-
 function getLocation() {
-    if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-            (pos) => {
-                lastLoc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-                $('#fLoc').value = `${lastLoc.lat.toFixed(4)}, ${lastLoc.lng.toFixed(4)}`;
-                toast('📍 Location captured');
-            },
-            () => { $('#fLoc').value = `${lastLoc.lat.toFixed(4)}, ${lastLoc.lng.toFixed(4)}`; toast('Using default location'); }
-        );
-    } else {
-        $('#fLoc').value = `${lastLoc.lat.toFixed(4)}, ${lastLoc.lng.toFixed(4)}`;
+    if (!navigator.geolocation) {
+        toast('Geolocation not available — using default location');
+        return;
     }
+    toast('Locating…');
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            state.lastLoc = {
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+                label: 'GPS location',
+            };
+            const note = $('#locNote');
+            if (note) note.textContent = `📍 ${state.lastLoc.label} · ${state.lastLoc.lat.toFixed(3)}, ${state.lastLoc.lng.toFixed(3)}`;
+            // move map marker if it exists
+            if (leafMaps['citizenMap']) {
+                leafMaps['citizenMap'].setView([state.lastLoc.lat, state.lastLoc.lng], 14);
+            }
+            toast('✅ Location captured');
+        },
+        () => toast('Could not get GPS — using default location'),
+        { timeout: 6000 }
+    );
 }
 
 function submitReport() {
-    const name = $('#fName').value.trim();
     const type = $('#fType').value;
-    const address = $('#fAddress').value.trim();
-    const desc = $('#fDesc').value.trim();
-    if (!address) { toast('Please enter an address/landmark'); return; }
-    const report = createReport({ name, type, address, description: desc, photo: state.photoData, ...lastLoc });
-    state.photoData = null;
-    toast(`✅ ${report.id} submitted — rank ${report.rank} (${rankLabel(report.rank)})`);
-    render();
+    const address = $('#fAddr').value.trim();
+    const description = $('#fDesc').value.trim();
+    if (!address && !description) {
+        toast('Please add a location or description');
+        return;
+    }
+    const report = createReport({
+        type,
+        address: address || state.lastLoc.label,
+        description,
+        lat: state.lastLoc.lat,
+        lng: state.lastLoc.lng,
+        photo: state.pendingPhoto || null,
+    });
+    state.pendingPhoto = null;
+    toast('✅ ' + report.id + ' submitted — assigned to ' + workerName(report.assignedTo));
 }
 
-/* ---------- Worker view ---------- */
+/* ═══ Worker view ═══ */
 function renderWorker() {
-    const mine = state.reports.filter(r => r.assignedTo === state.workerId);
-    const queued = state.reports.filter(r => !r.assignedTo && r.status === 'pending');
-    const myWorker = state.workers.find(w => w.id === state.workerId);
+    const app = $('#app');
+    const wid = state.user.workerId;
+    const me = state.workers.find((w) => w.id === wid);
+    const jobs = state.reports.filter((r) => r.assignedTo === wid && r.status !== 'done');
+
+    const list = jobs.length
+        ? jobs.map(workerJobCard).join('')
+        : `<div class="empty"><div class="e-icon">🧰</div><b>No active jobs</b><p>You have no assigned jobs right now.</p></div>`;
 
     app.innerHTML = `
-        <div class="card">
-            <div class="worker-chip"><span class="dot ${myWorker.available ? 'available' : 'busy'}"></span> ${myWorker.name} · ${myWorker.role}</div>
-            <div style="height:6px"></div>
-            <p class="sub">Jobs assigned to you appear here. Start within the deadline or the job escalates to a manager.</p>
+        <div class="card form-card" style="padding:18px 20px">
+            <div class="section-title" style="margin:0 0 12px">My work area</div>
+            <div class="map-box tall" id="workerMap"></div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <span class="worker-chip"><span class="avatar">${me.name.charAt(0)}</span>${me.name}</span>
+                <span class="badge ${me.available ? 'st-pending' : 'st-assigned'}">
+                    <span class="dot"></span>${me.available ? 'Available' : 'On a job'}
+                </span>
+            </div>
         </div>
-        <div class="section-title">My jobs <span class="count">${mine.length}</span></div>
-        ${mine.length ? mine.map(workerJobCard).join('') : `<div class="empty"><div class="icon">🧰</div>No jobs assigned to you right now.</div>`}
-        <div class="section-title">Queued (no worker free) <span class="count">${queued.length}</span></div>
-        ${queued.length ? queued.map(reportCard).join('') : `<p class="sub" style="margin:0 2px 12px">None queued.</p>`}
-    `;
+        <div class="section-title">Assigned jobs <span class="count">${jobs.length}</span></div>
+        ${list}`;
+
+    const map = initMap('workerMap', { lat: me.lat, lng: me.lng, zoom: 13 });
+    if (map) {
+        const meIcon = L.divIcon({ className: 'loc-pin', html: '🧑‍🔧', iconSize: [26, 26], iconAnchor: [13, 26] });
+        L.marker([me.lat, me.lng], { icon: meIcon }).addTo(map).bindPopup(`<b>${me.name}</b><br>${me.role}`);
+        plotReports(map, jobs);
+    } else {
+        const box = $('#workerMap');
+        if (box) box.innerHTML = '<div class="empty" style="height:100%"><p>Map unavailable offline.</p></div>';
+    }
 }
 
 function workerJobCard(r) {
-    const overdue = state.now > r.deadline && r.status !== 'done';
+    const tl = timeLeft(r.deadline);
     const canStart = r.status === 'assigned';
-    const canDone = r.status === 'in_progress' || r.status === 'assigned';
+    const canComplete = r.status === 'assigned' || r.status === 'in_progress';
     return `
-        <div class="card">
+        <div class="card report-card">
             <div class="report-head">
-                <div>
-                    <div class="report-id">${r.id} · ${fmtDate(r.createdAt)}</div>
-                    <h3>${r.type === 'sewer' ? '🚽 Sewer' : '💧 Water'} leak — ${r.address}</h3>
-                </div>
+                <span class="report-id">${r.id}</span>
                 ${statusBadge(r.status)}
             </div>
-            <div class="report-meta">
-                <span>${severityBadge(r.severity)}</span>
-                <span>Rank ${r.rank} (${rankLabel(r.rank)})</span>
-                <span>👤 ${r.citizen}</span>
+            <div class="report-body">
+                <div>
+                    <div class="report-desc"><span class="muted">📍</span> ${r.address}</div>
+                    <div class="report-desc" style="margin-top:8px">${r.description || 'No description'}</div>
+                    <div style="margin-top:12px">${severityBadge(r.severity)}</div>
+                </div>
+                ${reportPhoto(r)}
             </div>
-            ${deadlineBlock(r)}
-            ${r.notes ? `<p class="sub" style="margin-top:8px">${r.notes}</p>` : ''}
-            <div class="action-row">
-                ${canStart ? `<button class="btn ghost small" data-action="start" data-id="${r.id}">▶ Start job</button>` : ''}
-                ${canDone ? `<button class="btn small" data-action="done" data-id="${r.id}">✔ Mark complete</button>` : ''}
+            <div class="report-foot">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                    <span class="deadline ${tl.overdue ? 'overdue' : ''}">⏰ ${tl.text}</span>
+                    ${rankBar(r.rank)}
+                </div>
+                <div class="action-row">
+                    ${canStart ? `<button class="btn ghost small" data-action="start" data-id="${r.id}">▶ Start</button>` : ''}
+                    ${canComplete ? `<button class="btn primary small" data-action="complete" data-id="${r.id}">✓ Complete</button>` : ''}
+                </div>
             </div>
         </div>`;
 }
 
-/* ---------- Manager view ---------- */
+/* ═══ Manager view ═══ */
 function renderManager() {
+    const app = $('#app');
     const all = state.reports;
-    const open = all.filter(r => r.status !== 'done');
-    const escalated = all.filter(r => r.status === 'escalated');
-    const done = all.filter(r => r.status === 'done');
-    const high = all.filter(r => r.rank <= 2);
-    const avgSev = all.length ? Math.round(all.reduce((s, r) => s + r.severity, 0) / all.length) : 0;
+    const escalated = all.filter((r) => r.status === 'escalated');
+    const open = all.filter((r) => r.status !== 'done');
+    const done = all.filter((r) => r.status === 'done');
+
+    const alertBlock = escalated.length
+        ? `<div class="alert"><span class="a-icon">🚨</span><div><b>${escalated.length} overdue job(s) escalated</b><p>These require your immediate attention.</p></div></div>`
+        : '';
+
+    const list = all.length
+        ? all.map(reportCard).join('')
+        : `<div class="empty"><div class="e-icon">📋</div><b>No reports</b><p>Load demo data to see the manager dashboard.</p></div>`;
+
+    const workersHtml = state.workers
+        .map((w) => `
+            <div class="worker-item">
+                <span class="avatar">${w.name.charAt(0)}</span>
+                <div class="info">
+                    <div class="name">${w.name}</div>
+                    <div class="detail">${w.completed} completed</div>
+                </div>
+                <span class="role-chip">${w.role}</span>
+                <span class="avail ${w.available ? 'yes' : 'no'}">${w.available ? 'Available' : 'Busy'}</span>
+            </div>`)
+        .join('');
 
     app.innerHTML = `
         <div class="stat-grid">
-            <div class="stat"><div class="num">${all.length}</div><div class="label">Total reports</div></div>
-            <div class="stat high"><div class="num">${escalated.length}</div><div class="label">Escalated</div></div>
-            <div class="stat"><div class="num">${open.length}</div><div class="label">Open jobs</div></div>
-            <div class="stat done"><div class="num">${done.length}</div><div class="label">Completed</div></div>
+            <div class="stat total"><div class="stat-icon">📥</div><div class="num">${all.length}</div><div class="label">Total reports</div></div>
+            <div class="stat high"><div class="stat-icon">🚨</div><div class="num">${escalated.length}</div><div class="label">Escalated</div></div>
+            <div class="stat medium"><div class="stat-icon">🔧</div><div class="num">${open.length}</div><div class="label">Open jobs</div></div>
+            <div class="stat done"><div class="stat-icon">✅</div><div class="num">${done.length}</div><div class="label">Completed</div></div>
         </div>
 
-        <div class="card">
-            <h3>📊 Overview</h3>
-            <div class="report-meta">
-                <span>Average severity: <b>${avgSev}/100</b></span>
-                <span>Critical/High: <b>${high.length}</b></span>
-            </div>
+        ${alertBlock}
+
+        <div class="card form-card" style="padding:18px 20px">
+            <div class="section-title" style="margin:0 0 12px">Live map — all reports</div>
+            <div class="map-box tall" id="managerMap"></div>
+            <div class="map-note" style="margin:8px 0 0">Pins are colored by severity: <span style="color:#dc2626">●</span> critical · <span style="color:#ea580c">●</span> high · <span style="color:#d97706">●</span> elevated · <span style="color:#2563eb">●</span> moderate · <span style="color:#16a34a">●</span> minor</div>
         </div>
 
-        <div class="section-title">🚨 Escalations <span class="count">${escalated.length}</span></div>
-        ${escalated.length ? escalated.map(reportCard).join('') : `<p class="sub" style="margin:0 2px 12px">No escalations — all workers are on time.</p>`}
+        <div class="section-title">Workforce <span class="count">${state.workers.length}</span></div>
+        <div class="worker-list">${workersHtml}</div>
 
-        <div class="section-title">⚠️ Open reports <span class="count">${open.length}</span></div>
-        ${open.length ? open.map(reportCard).join('') : `<div class="empty"><div class="icon">✅</div>No open reports.</div>`}
+        <div class="section-title">All reports <span class="count">${all.length}</span></div>
+        ${list}`;
 
-        <div class="section-title">Workforce</div>
-        <div class="worker-list">
-            ${state.workers.map(w => `
-                <div class="worker-item">
-                    <div class="avatar">${w.name[0]}</div>
-                    <div class="info">
-                        <div class="name">${w.name}</div>
-                        <div class="detail">${w.role} · ${w.completed} completed</div>
-                    </div>
-                    <span class="badge role-${w.role}">${w.role}</span>
-                    <span class="worker-chip"><span class="dot ${w.available ? 'available' : 'busy'}"></span> ${w.available ? 'Free' : 'Busy'}</span>
-                </div>`).join('')}
-        </div>
-    `;
+    const map = initMap('managerMap', { lat: -15.3875, lng: 35.3190, zoom: 13 });
+    if (map) {
+        plotReports(map, all);
+    } else {
+        const box = $('#managerMap');
+        if (box) box.innerHTML = '<div class="empty" style="height:100%"><p>Map unavailable offline.</p></div>';
+    }
 }
 
-/* =====================================================
-   EVENTS
-   ===================================================== */
+/* ═══ Delegated actions ═══ */
 function delegateActions() {
-    app.addEventListener('click', (e) => {
+    $('#app').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-action]');
         if (!btn) return;
         const id = btn.dataset.id;
         const action = btn.dataset.action;
-        const r = state.reports.find(x => x.id === id);
+        const r = state.reports.find((x) => x.id === id);
         if (!r) return;
 
         if (action === 'start') {
             r.status = 'in_progress';
-            r.notes = `Started at ${fmtClock(state.now)} — in progress`;
-            toast('▶ Job started');
-        } else if (action === 'done') {
+            toast('▶ ' + r.id + ' started');
+        } else if (action === 'complete') {
             r.status = 'done';
-            r.completedAt = state.now;
-            const w = state.workers.find(x => x.id === r.assignedTo);
-            if (w) { w.available = true; w.completed++; }
-            r.notes = `Completed at ${fmtClock(state.now)}`;
-            toast('✔ Job completed — worker freed up');
+            const w = state.workers.find((x) => x.id === r.assignedTo);
+            if (w) { w.completed++; w.available = true; }
+            toast('✅ ' + r.id + ' completed');
         }
         render();
     });
 }
 
-/* ---------- Role tabs ---------- */
-function bindTabs() {
-    document.querySelectorAll('.role-tab').forEach(tab => {
-        tab.onclick = () => {
-            state.role = tab.dataset.role;
-            document.querySelectorAll('.role-tab').forEach(t => t.classList.toggle('active', t === tab));
-            render();
-        };
-    });
-}
-
-/* ---------- Demo controls ---------- */
+/* ═══ Demo controls ═══ */
 function seedData() {
-    if (state.reports.length) { toast('Demo data already loaded'); return; }
-    const now = state.now;
     const mk = (o) => {
-        const sev = computeSeverity({ type: o.type, photo: o.photo, description: o.desc });
-        const rank = rankFromSeverity(sev);
-        const r = {
-            id: uid(), citizen: o.citizen, type: o.type,
-            address: o.address, lat: o.lat, lng: o.lng,
-            description: o.desc, photo: o.photo || null,
-            createdAt: now - o.ageMin * 60000,
-            severity: sev, rank,
-            assignedTo: null, deadline: null, status: 'pending',
-            escalatedAt: null, completedAt: null, notes: '',
-        };
-        const w = assignWorker(r);
-        if (w) { r.assignedTo = w; r.deadline = deadlineForRank(rank); r.status = 'assigned'; r.notes = `Assigned to ${workerName(w)} — deadline ${fmtClock(r.deadline)}`; }
+        const r = createReport({
+            type: o.type,
+            address: o.address,
+            description: o.description,
+            lat: o.lat,
+            lng: o.lng,
+            photo: null,
+        });
+        if (o.status) r.status = o.status;
+        if (o.overdue) r.deadline = state.now - 5 * 60000;
         return r;
     };
 
-    const r1 = mk({ citizen: 'Thoko Mwale', type: 'sewer', address: 'Area 9, near market', lat: -15.3875, lng: 35.3190, desc: 'Sewer overflow flooding the road, strong smell, urgent', photo: null, ageMin: 40 });
-    const r2 = mk({ citizen: 'James Chirwa', type: 'water', address: 'Bwaila, Post Office', lat: -15.4010, lng: 35.3330, desc: 'Minor pipe drip at the corner', photo: null, ageMin: 90 });
-    const r3 = mk({ citizen: 'Esther Phiri', type: 'water', address: 'Kawale, Shoprite', lat: -15.3750, lng: 35.3050, desc: 'Pipe burst, water flooding the road', photo: null, ageMin: 150 });
-    // Force one into overdue state to demonstrate escalation
-    const r4 = mk({ citizen: 'Mwai Banda', type: 'sewer', address: 'Civic Centre', lat: -15.3900, lng: 35.3420, desc: 'Raw sewage leaking from manhole, dangerous', photo: null, ageMin: 260 });
-    r4.deadline = now - 10 * 60000; // already past deadline
-    r4.status = 'escalated';
-    r4.escalatedAt = now - 5 * 60000;
-    r4.notes = 'Escalated to manager — worker delayed';
-
-    state.reports = [r4, r3, r2, r1];
-    toast('🌱 Demo data loaded — 1 escalation ready to review');
+    mk({ type: 'sewer', address: 'Area 3, Lilongwe', description: 'Raw sewage overflowing from a manhole, strong smell.', lat: -15.3900, lng: 35.3220, overdue: true });
+    mk({ type: 'water', address: 'Chilinde, Lilongwe', description: 'Burst pipe gushing water onto the road.', lat: -15.3750, lng: 35.3150 });
+    mk({ type: 'water', address: 'Kawale, Lilongwe', description: 'Small leak near a school gate.', lat: -15.3650, lng: 35.3280 });
+    mk({ type: 'sewer', address: 'Area 9, Lilongwe', description: 'Blocked drain causing flooding.', lat: -15.4050, lng: 35.3120 });
+    toast('🌱 Demo data loaded — 4 reports seeded');
     render();
 }
 
 function advanceTime() {
     state.now += 30 * 60000;
+    runEscalation();
     render();
-    toast('⏩ +30 minutes simulated');
+    toast('⏩ Time advanced +30 min');
 }
 
 function resetAll() {
     state.reports = [];
-    state.photoData = null;
-    state.workers.forEach(w => { w.available = true; w.completed = 0; });
     state.now = Date.now();
+    state.workers.forEach((w) => { w.available = true; w.completed = 0; });
+    state.pendingPhoto = null;
     toast('↺ Reset complete');
     render();
 }
 
-/* ---------- Init ---------- */
+/* ═══ Init ═══ */
 function init() {
-    bindTabs();
     delegateActions();
-    $('#btnSeed').onclick = seedData;
-    $('#btnTick').onclick = advanceTime;
-    $('#btnReset').onclick = resetAll;
+    $('#btnSeed').addEventListener('click', seedData);
+    $('#btnTick').addEventListener('click', advanceTime);
+    $('#btnReset').addEventListener('click', resetAll);
+    $('#btnLogoutTop').addEventListener('click', logout);
     render();
+    setInterval(updateClock, 1000);
+    setInterval(runEscalation, 5000);
 }
 
 document.addEventListener('DOMContentLoaded', init);

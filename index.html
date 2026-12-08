@@ -4,39 +4,66 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>WaSeW — Water &amp; Sewer Waste System</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <header class="topbar">
-        <div class="brand">
-            <span class="logo">💧</span>
-            <div>
-                <h1>WaSeW</h1>
-                <p>Water &amp; Sewer Waste System</p>
+    <div class="bg-decor"></div>
+
+    <div class="shell">
+
+        <!-- ═══ Sidebar (desktop) ═══ -->
+        <aside class="sidebar">
+            <div class="brand">
+                <span class="logo">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M12 2C12 2 5 9 5 14a7 7 0 0 0 14 0c0-5-7-12-7-12Z" fill="#fff"/>
+                        <path d="M12 17.5a3.5 3.5 0 0 1-3.5-3.5" stroke="#0d5aa7" stroke-width="1.6" stroke-linecap="round"/>
+                    </svg>
+                </span>
+                <div class="brand-text">
+                    <h1>WaSeW</h1>
+                    <p>Water &amp; Sewer Waste</p>
+                </div>
             </div>
-        </div>
-        <div class="clock" id="clock"></div>
-    </header>
 
-    <!-- Role switcher -->
-    <nav class="role-tabs" id="roleTabs">
-        <button class="role-tab active" data-role="citizen">🧑‍🤝‍🧑 Citizen</button>
-        <button class="role-tab" data-role="worker">🛠️ Worker</button>
-        <button class="role-tab" data-role="manager">📋 Manager</button>
-    </nav>
+            <!-- Signed-in user card (filled by JS) -->
+            <div class="user-card" id="userCard"></div>
 
-    <main id="app"></main>
+            <div class="demo-panel">
+                <div class="demo-title">Demo controls</div>
+                <div class="demo-actions">
+                    <button id="btnSeed" class="btn ghost">🌱 &nbsp;Load demo data</button>
+                    <button id="btnTick" class="btn ghost">⏩ &nbsp;Advance +30 min</button>
+                    <button id="btnReset" class="btn ghost danger">↺ &nbsp;Reset</button>
+                </div>
+            </div>
 
-    <!-- Demo controls -->
-    <div class="demo-panel">
-        <button id="btnSeed" class="btn ghost">🌱 Load demo data</button>
-        <button id="btnTick" class="btn ghost">⏩ Advance time +30min</button>
-        <button id="btnReset" class="btn ghost danger">↺ Reset</button>
+            <div class="sidebar-foot">WaSeW v2.0 · Prototype</div>
+        </aside>
+
+        <!-- ═══ Main panel ═══ -->
+        <main class="main">
+            <header class="topbar">
+                <div class="page-title" id="pageTitle">WaSeW</div>
+                <div class="topbar-right">
+                    <span class="live-chip"><span class="live-dot"></span>Live</span>
+                    <div class="clock" id="clock"></div>
+                    <button class="logout-top" id="btnLogoutTop" title="Log out">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+                    </button>
+                </div>
+            </header>
+
+            <div class="content" id="app"></div>
+        </main>
     </div>
 
-    <!-- Toast -->
-    <div id="toast" class="toast"></div>
-
+    <div class="toast" id="toast"></div>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="app.js"></script>
 </body>
 </html>
