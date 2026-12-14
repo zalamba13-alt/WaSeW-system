@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0d5aa7">
+    <meta name="description" content="Report, rank and track water and sewer leaks with WaSeW.">
     <title>WaSeW — Water &amp; Sewer Waste System</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -11,6 +13,7 @@
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+    <a class="skip-link" href="#app">Skip to main content</a>
     <div class="bg-decor"></div>
 
     <div class="shell">
@@ -26,7 +29,7 @@
                 </span>
                 <div class="brand-text">
                     <h1>WaSeW</h1>
-                    <p>Water &amp; Sewer Waste</p>
+                    <p>Water &amp; sanitation response</p>
                 </div>
             </div>
 
@@ -36,9 +39,9 @@
             <div class="demo-panel">
                 <div class="demo-title">Demo controls</div>
                 <div class="demo-actions">
-                    <button id="btnSeed" class="btn ghost">🌱 &nbsp;Load demo data</button>
-                    <button id="btnTick" class="btn ghost">⏩ &nbsp;Advance +30 min</button>
-                    <button id="btnReset" class="btn ghost danger">↺ &nbsp;Reset</button>
+                    <button id="btnSeed" class="btn ghost" type="button"><span aria-hidden="true">✦</span> Load demo data</button>
+                    <button id="btnTick" class="btn ghost" type="button"><span aria-hidden="true">◷</span> Advance +30 min</button>
+                    <button id="btnReset" class="btn ghost danger" type="button"><span aria-hidden="true">↺</span> Reset</button>
                 </div>
             </div>
 
@@ -52,7 +55,7 @@
                 <div class="topbar-right">
                     <span class="live-chip"><span class="live-dot"></span>Live</span>
                     <div class="clock" id="clock"></div>
-                    <button class="logout-top" id="btnLogoutTop" title="Log out">
+                    <button class="logout-top" id="btnLogoutTop" type="button" aria-label="Log out" title="Log out">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
                     </button>
                 </div>
@@ -62,7 +65,7 @@
         </main>
     </div>
 
-    <div class="toast" id="toast"></div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="app.js"></script>
 </body>

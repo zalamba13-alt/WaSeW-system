@@ -21,6 +21,16 @@ const state = {
 const uid = () => 'R-' + Math.random().toString(36).slice(2, 7).toUpperCase();
 const pad = (n) => String(n).padStart(2, '0');
 
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#039;',
+    })[char]);
+}
+
 function fmtClock(ts) {
     const d = new Date(ts);
     return pad(d.getHours()) + ':' + pad(d.getMinutes());
@@ -189,10 +199,10 @@ function reportPin(r) {
 function plotReports(map, list) {
     if (!map) return;
     list.forEach((r) => {
-        const worker = r.assignedTo ? `<br><span style="color:#64748b">👷 ${workerName(r.assignedTo)}</span>` : '';
+        const worker = r.assignedTo ? `<br><span style="color:#64748b">👷 ${escapeHtml(workerName(r.assignedTo))}</span>` : '';
         L.marker([r.lat, r.lng], { icon: reportPin(r) })
             .addTo(map)
-            .bindPopup(`<b>${r.id}</b><br>${r.address}<br><span style="color:${sevColor(r.severity)}">${rankLabel(r.rank)} · ${r.severity}/100</span>${worker}`);
+            .bindPopup(`<b>${escapeHtml(r.id)}</b><br>${escapeHtml(r.address)}<br><span style="color:${sevColor(r.severity)}">${rankLabel(r.rank)} · ${r.severity}/100</span>${worker}`);
     });
 }
 
@@ -239,7 +249,7 @@ function updateUserCard() {
     card.innerHTML = `
         <div class="avatar">${initial}</div>
         <div class="info">
-            <div class="name">${u.name}</div>
+            <div class="name">${escapeHtml(u.name)}</div>
             <div class="detail">${u.role}</div>
         </div>
         <button class="logout-btn" id="btnLogout" title="Log out">⏻</button>`;
@@ -252,7 +262,7 @@ function renderLogin() {
     const app = $('#app');
     const role = state.loginRole;
     const roleBtn = (r, ico, label) => `
-        <button class="role-option ${role === r ? 'active' : ''}" data-lrole="${r}">
+        <button class="role-option ${role === r ? 'active' : ''}" type="button" data-lrole="${r}" aria-pressed="${role === r}">
             <span class="ro-ico">${ico}</span>${label}
         </button>`;
 
@@ -262,7 +272,7 @@ function renderLogin() {
             <form class="login-form" id="loginForm">
                 <div class="form-group">
                     <label>Your name</label>
-                    <input class="input" id="lName" placeholder="e.g. Thandiwe Moyo">
+                    <input class="input" id="lName" placeholder="e.g. Thandiwe Moyo" autocomplete="name" required>
                 </div>
                 <button class="btn primary" type="submit">Continue as Citizen</button>
                 <div class="login-hint"><b>Citizen</b> — report leaks, attach a photo and track your request.</div>
@@ -279,7 +289,7 @@ function renderLogin() {
                 </div>
                 <div class="form-group">
                     <label>Password</label>
-                    <input class="input" id="lPass" type="password" placeholder="••••">
+                    <input class="input" id="lPass" type="password" placeholder="••••" autocomplete="current-password" required>
                 </div>
                 <button class="btn primary" type="submit">Sign in</button>
                 <div class="login-hint" id="workerHint"><b>Demo:</b> password <b>john123</b></div>
@@ -289,11 +299,11 @@ function renderLogin() {
             <form class="login-form" id="loginForm">
                 <div class="form-group">
                     <label>Username</label>
-                    <input class="input" id="lUser" placeholder="admin">
+                    <input class="input" id="lUser" placeholder="admin" autocomplete="username" required>
                 </div>
                 <div class="form-group">
                     <label>Password</label>
-                    <input class="input" id="lPass" type="password" placeholder="••••">
+                    <input class="input" id="lPass" type="password" placeholder="••••" autocomplete="current-password" required>
                 </div>
                 <button class="btn primary" type="submit">Sign in</button>
                 <div class="login-hint"><b>Demo:</b> admin · password <b>admin123</b></div>
@@ -302,6 +312,32 @@ function renderLogin() {
 
     app.innerHTML = `
         <div class="login-wrap">
+            <section class="login-intro" aria-labelledby="welcomeTitle">
+                <div class="intro-copy">
+                    <span class="eyebrow"><span class="eyebrow-dot"></span> COMMUNITY RESPONSE NETWORK</span>
+                    <h2 id="welcomeTitle">Every leak deserves a <em>fast response.</em></h2>
+                    <p>Report water and sewer problems in your community. We connect each report to the right response team and keep progress visible.</p>
+                    <div class="intro-points">
+                        <div><span class="point-icon">01</span><span><b>Report a problem</b><small>Share the location and what happened.</small></span></div>
+                        <div><span class="point-icon">02</span><span><b>Get the right response</b><small>Reports are ranked and routed to a team.</small></span></div>
+                        <div><span class="point-icon">03</span><span><b>Follow the progress</b><small>Track work through to completion.</small></span></div>
+                    </div>
+                </div>
+                <div class="water-art" aria-hidden="true">
+                    <div class="water-orbit orbit-one"></div>
+                    <div class="water-orbit orbit-two"></div>
+                    <div class="water-disc">
+                        <svg viewBox="0 0 120 150" fill="none">
+                            <path d="M60 7C60 7 15 57 15 91a45 45 0 0 0 90 0C105 57 60 7 60 7Z" fill="url(#dropFill)"/>
+                            <path d="M40 95c0 12 9 21 21 23" stroke="white" stroke-opacity=".85" stroke-width="6" stroke-linecap="round"/>
+                            <defs><linearGradient id="dropFill" x1="25" y1="25" x2="95" y2="125" gradientUnits="userSpaceOnUse"><stop stop-color="#B9F4F2"/><stop offset="1" stop-color="#39BFD0"/></linearGradient></defs>
+                        </svg>
+                    </div>
+                    <div class="art-caption"><span class="art-check">✓</span><span><b>One connected response</b><small>From first report to repair</small></span></div>
+                    <span class="art-spark spark-one">✳</span>
+                    <span class="art-spark spark-two">✦</span>
+                </div>
+            </section>
             <div class="login-card">
                 <div class="login-brand">
                     <span class="logo">
@@ -312,13 +348,16 @@ function renderLogin() {
                     </span>
                     <h1>WaSeW</h1>
                 </div>
-                <p class="login-sub">Report, track and resolve water &amp; sewer leaks — fast and accountable.</p>
+                <p class="login-kicker">WELCOME TO WASEW</p>
+                <h2 class="login-heading">Sign in to get started</h2>
+                <p class="login-sub">Choose how you want to use the service.</p>
                 <div class="login-roles">
                     ${roleBtn('citizen', '🧑', 'Citizen')}
                     ${roleBtn('worker', '🛠️', 'Worker')}
                     ${roleBtn('manager', '🛡️', 'Manager')}
                 </div>
                 ${form}
+                <p class="login-footnote"><span aria-hidden="true">●</span> A simple demo of a more responsive community.</p>
             </div>
         </div>`;
 
@@ -348,7 +387,12 @@ function renderLogin() {
 
 function handleLogin(role) {
     if (role === 'citizen') {
-        const name = ($('#lName').value || '').trim() || 'Citizen';
+        const name = ($('#lName').value || '').trim();
+        if (!name) {
+            $('#lName').focus();
+            toast('Please enter your name');
+            return;
+        }
         state.user = { role: 'citizen', name };
         toast('✅ Welcome, ' + name);
     } else if (role === 'worker') {
@@ -380,7 +424,7 @@ function logout() {
 function severityBadge(sev) {
     return `
         <div class="severity-label"><span>Severity</span><b>${sev}/100</b></div>
-        <div class="severity-meter"><div class="fill" style="width:${sev}%"></div></div>`;
+        <div class="severity-meter"><div class="fill" style="width:${sev}%;background:${sevColor(sev)}"></div></div>`;
 }
 
 function statusBadge(status) {
@@ -402,7 +446,7 @@ function rankBar(rank) {
 }
 
 function reportPhoto(r) {
-    if (r.photo) return `<div class="report-photo"><img src="${r.photo}" alt="leak photo"></div>`;
+    if (r.photo) return `<div class="report-photo"><img src="${escapeHtml(r.photo)}" alt="Leak or sewer report photo"></div>`;
     return `<div class="report-photo"><span class="ph">📷 No photo attached</span></div>`;
 }
 
@@ -419,7 +463,7 @@ function reportCard(r) {
     return `
         <div class="card report-card">
             <div class="report-head">
-                <span class="report-id">${r.id}</span>
+                <span class="report-id">${escapeHtml(r.id)}</span>
                 <div class="report-meta">
                     <span class="badge st-assigned">${typeLabel}</span>
                     ${statusBadge(r.status)}
@@ -428,10 +472,10 @@ function reportCard(r) {
             <div class="report-body">
                 <div>
                     <div class="report-desc">
-                        <span class="muted">📍</span> ${r.address || 'No address provided'}
+                        <span class="muted">📍</span> ${escapeHtml(r.address || 'No address provided')}
                         <div class="muted" style="margin-top:6px">🕒 Reported ${fmtDate(r.timestamp)}</div>
                     </div>
-                    ${r.description ? `<div class="report-desc" style="margin-top:10px">${r.description}</div>` : ''}
+                    ${r.description ? `<div class="report-desc" style="margin-top:10px">${escapeHtml(r.description)}</div>` : ''}
                     <div style="margin-top:12px">${severityBadge(r.severity)}</div>
                 </div>
                 ${reportPhoto(r)}
@@ -495,6 +539,7 @@ function renderCitizen() {
     if (map) {
         const locIcon = L.divIcon({ className: 'loc-pin', html: '📍', iconSize: [26, 26], iconAnchor: [13, 26] });
         const locMarker = L.marker([state.lastLoc.lat, state.lastLoc.lng], { icon: locIcon, draggable: true }).addTo(map);
+        map.citizenMarker = locMarker;
         locMarker.on('dragend', (e) => {
             const p = e.target.getLatLng();
             state.lastLoc = { lat: p.lat, lng: p.lng, label: 'Map pin' };
@@ -522,6 +567,16 @@ function renderCitizen() {
     fPhoto.addEventListener('change', () => {
         const file = fPhoto.files[0];
         if (!file) return;
+        if (!file.type.startsWith('image/')) {
+            fPhoto.value = '';
+            toast('Please choose an image file');
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            fPhoto.value = '';
+            toast('Photo is too large — choose one under 5 MB');
+            return;
+        }
         const reader = new FileReader();
         reader.onload = () => {
             state.pendingPhoto = reader.result;
@@ -551,6 +606,9 @@ function getLocation() {
             // move map marker if it exists
             if (leafMaps['citizenMap']) {
                 leafMaps['citizenMap'].setView([state.lastLoc.lat, state.lastLoc.lng], 14);
+                if (leafMaps['citizenMap'].citizenMarker) {
+                    leafMaps['citizenMap'].citizenMarker.setLatLng([state.lastLoc.lat, state.lastLoc.lng]);
+                }
             }
             toast('✅ Location captured');
         },
@@ -564,7 +622,8 @@ function submitReport() {
     const address = $('#fAddr').value.trim();
     const description = $('#fDesc').value.trim();
     if (!address && !description) {
-        toast('Please add a location or description');
+        $('#fAddr').focus();
+        toast('Please add an address or description');
         return;
     }
     const report = createReport({
@@ -622,13 +681,13 @@ function workerJobCard(r) {
     return `
         <div class="card report-card">
             <div class="report-head">
-                <span class="report-id">${r.id}</span>
+                <span class="report-id">${escapeHtml(r.id)}</span>
                 ${statusBadge(r.status)}
             </div>
             <div class="report-body">
                 <div>
-                    <div class="report-desc"><span class="muted">📍</span> ${r.address}</div>
-                    <div class="report-desc" style="margin-top:8px">${r.description || 'No description'}</div>
+                    <div class="report-desc"><span class="muted">📍</span> ${escapeHtml(r.address)}</div>
+                    <div class="report-desc" style="margin-top:8px">${escapeHtml(r.description || 'No description')}</div>
                     <div style="margin-top:12px">${severityBadge(r.severity)}</div>
                 </div>
                 ${reportPhoto(r)}
@@ -763,7 +822,10 @@ function advanceTime() {
 function resetAll() {
     state.reports = [];
     state.now = Date.now();
-    state.workers.forEach((w) => { w.available = true; w.completed = 0; });
+    state.workers.forEach((w) => {
+        w.available = w.id !== 'w4';
+        w.completed = 0;
+    });
     state.pendingPhoto = null;
     toast('↺ Reset complete');
     render();
